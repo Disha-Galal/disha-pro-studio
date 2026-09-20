@@ -1,18 +1,67 @@
-import {decryptLegacy} from './legacy-crypto';
-export function statistics(t:string){const words=t.match(/[\p{L}\p{N}_]+/gu)||[];const counts=new Map<string,number>();for(const w of words){const k=w.toLowerCase();counts.set(k,(counts.get(k)||0)+1);}return {words:words.length,chars:[...t].length,lines:t?t.split('\n').length:0,minutes:Math.round(words.length/200*10)/10,top:[...counts].sort((a,b)=>b[1]-a[1]).slice(0,10)};}
-export function transform(t:string,id:string){const lines=t.replace(/\r\n?/g,'\n').split('\n');switch(id){case 'clean':return lines.map(l=>l.trim().replace(/[\t ]+/g,' ')).filter(Boolean).join('\n');case 'empty':return lines.filter(l=>l.trim()).join('\n');case 'dedupe':{const seen=new Set();return lines.filter(l=>{const k=l.trim();if(seen.has(k))return false;seen.add(k);return true;}).join('\n');}case 'sort':return lines.sort((a,b)=>a.localeCompare(b,'ar',{sensitivity:'base'})).join('\n');case 'reverse':return lines.sort((a,b)=>b.localeCompare(a,'ar',{sensitivity:'base'})).join('\n');case 'arabic':return t.replace(/[\u064B-\u065F\u0670\u0640]/g,'');case 'upper':return t.toUpperCase();case 'lower':return t.toLowerCase();case 'links':return [...new Set(t.match(/https?:\/\/[^\s<>"']+/g)||[])].join('\n');case 'emails':return [...new Set(t.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)||[])].join('\n');case 'phones':return [...new Set(t.match(/\+?\d[\d ()-]{8,18}\d/g)||[])].join('\n');default:return t;}}
-function xmlText(s:string){const d=new DOMParser().parseFromString(s,'application/xml');if(d.querySelector('parsererror'))throw Error('محتوى XML غير صالح.');return [...d.getElementsByTagName('*')].filter(e=>['p','h','tr'].includes(e.localName)).filter(e=>!Array.from(e.children).some(c=>['p','h','tr'].includes(c.localName))).map(e=>e.textContent||'').join('\n')||d.documentElement.textContent||'';}
-async function recognize(source:any,update:(m:string)=>void){const {createWorker}=await import('tesseract.js');const worker=await createWorker('ara+eng',1,{logger:m=>{if(m.status==='recognizing text')update(`قراءة الصورة: ${Math.round(m.progress*100)}٪`);}});try{return (await worker.recognize(source)).data.text;}finally{await worker.terminate();}}
-export async function readDocument(f:File,encoding:string,ocr:boolean,update:(m:string)=>void){if(f.size>20*1024*1024)throw Error('حجم الملف يتجاوز 20 MB.');let ext=f.name.split('.').pop()?.toLowerCase();const data=await f.arrayBuffer();if(new TextDecoder().decode(data.slice(0,5))==='%PDF-')ext='pdf';let text='';
-if(['png','jpg','jpeg','webp'].includes(ext||'')){if(!ocr)throw Error('فعّل OCR لقراءة الصور.');text=await recognize(f,update);}
-else if(ext==='pdf'){const pdfjs=await import('pdfjs-dist');pdfjs.GlobalWorkerOptions.workerSrc='/pdf.worker.min.mjs';const task=pdfjs.getDocument({data:new Uint8Array(data),cMapUrl:'/cmaps/',cMapPacked:true,standardFontDataUrl:'/standard_fonts/'});try{const pdf=await task.promise;if(pdf.numPages>(ocr?20:200))throw Error(ocr?'حد OCR هو 20 صفحة.':'الحد 200 صفحة.');const pages=[];for(let i=1;i<=pdf.numPages;i++){update(`قراءة الصفحة ${i} من ${pdf.numPages}`);const page=await pdf.getPage(i);const content=await page.getTextContent();let s=content.items.map((x:any)=>'str' in x?x.str+(x.hasEOL?'\n':''):'').join('');if(ocr){const viewport=page.getViewport({scale:1.5});if(viewport.width*viewport.height>16000000)throw Error('أبعاد الصفحة كبيرة جدًا لقراءة الصور.');const canvas=document.createElement('canvas');canvas.width=viewport.width;canvas.height=viewport.height;await page.render({canvas,canvasContext:canvas.getContext('2d')!,viewport}).promise;s=await recognize(canvas,update);canvas.width=canvas.height=0;}if(!s.trim())throw Error(`الصفحة ${i} بلا نص قابل للاستخراج. فعّل OCR أو راجع الملف.`);pages.push(s);page.cleanup();}text=pages.join('\n\n');}finally{await task.destroy();}}
-else if(ext==='docx'){const mammoth=await import('mammoth');text=(await mammoth.extractRawText({arrayBuffer:data})).value;}
-else if(['xlsx','xls'].includes(ext||'')){const XLSX=await import('xlsx');const book=XLSX.read(data,{type:'array'});text=book.SheetNames.map(n=>n+'\n'+XLSX.utils.sheet_to_csv(book.Sheets[n])).join('\n\n');}
-else if(['pptx','odt','epub'].includes(ext||'')){const {unzipSync,strFromU8}=await import('fflate');let total=0;const zip=unzipSync(new Uint8Array(data),{filter:e=>{total+=e.originalSize;if(total>60*1024*1024)throw Error('المحتوى المضغوط أكبر من الحد المسموح.');return ext==='pptx'?/^ppt\/slides\/slide\d+\.xml$/.test(e.name):ext==='odt'?e.name==='content.xml':/\.(xhtml|html|opf)$/.test(e.name);}});let keys=Object.keys(zip).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));if(ext==='epub'){const opf=keys.find(k=>k.endsWith('.opf'));if(opf){const d=new DOMParser().parseFromString(strFromU8(zip[opf]),'application/xml');const items=new Map(Array.from(d.getElementsByTagName('item')).map(e=>[e.getAttribute('id'),e.getAttribute('href')]));const base=opf.slice(0,opf.lastIndexOf('/')+1);const ordered=Array.from(d.getElementsByTagName('itemref')).map(e=>base+items.get(e.getAttribute('idref'))).filter(k=>zip[k]);if(ordered.length)keys=ordered;}keys=keys.filter(k=>!k.endsWith('.opf'));}text=keys.map(k=>ext==='epub'?htmlText(strFromU8(zip[k])):xmlText(strFromU8(zip[k]))).join('\n\n');}
-else{const allowed=['txt','md','csv','tsv','json','html','htm','xml','log','py','js','ts','css','php','yml','yaml','ini','cfg','conf','sql','sh','toml','srt','vtt','rst','tex'];if(!allowed.includes(ext||''))throw Error('صيغة غير مدعومة. جرّب TXT أو PDF أو DOCX.');try{text=new TextDecoder(encoding,{fatal:true}).decode(data);}catch{throw Error('الترميز غير مناسب. اختر ترميزًا آخر وأعد فتح الملف.');}if(text.includes('\0'))throw Error('يبدو أن الملف ثنائي وليس نصيًا.');if(['html','htm'].includes(ext||''))text=htmlText(text);}
-if(text.length>2000000)throw Error('المحتوى أكبر من مليوني حرف.');if(!text.trim())throw Error('لم يتم العثور على نص.');return text;}
-function htmlText(s:string){const d=new DOMParser().parseFromString(s,'text/html');d.querySelectorAll('script,style,noscript,iframe,object').forEach(e=>e.remove());d.querySelectorAll('p,div,br,li,h1,h2,h3,tr').forEach(e=>e.append('\n'));return d.body.textContent||'';}
-function save(blob:Blob,name:string){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
-const escapeHtml=(t:string)=>t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-export async function exportDocument(text:string,format:string,name:string){name=name.replace(/[<>:"/\\|?*\x00-\x1F]/g,'_').slice(0,100)||'disha-document';const html=`<!doctype html><html lang="ar" dir="auto"><meta charset="utf-8"><title>${escapeHtml(name)}</title><style>body{font:16px/1.8 Arial;margin:32px}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}@page{margin:18mm}</style><body><pre dir="auto">${escapeHtml(text)}</pre></body></html>`;if(format==='pdf'){const w=window.open('','_blank');if(!w)throw Error('اسمح بفتح نافذة الطباعة في المتصفح.');w.document.write(html);w.document.close();setTimeout(()=>w.print(),400);return;}if(format==='docx'){const {Document,Packer,Paragraph,TextRun}=await import('docx');const doc=new Document({sections:[{children:text.split('\n').map(t=>new Paragraph({bidirectional:/[\u0600-\u06ff]/.test(t),children:[new TextRun({text:t,rightToLeft:/[\u0600-\u06ff]/.test(t)})]}))}]});save(await Packer.toBlob(doc),name+'.docx');return;}const output=format==='html'?html:format==='json'?JSON.stringify({text,statistics:statistics(text)},null,2):format==='csv'?'line,text\r\n'+text.split('\n').map((l,i)=>`${i+1},"${(/^[=+@-]/.test(l)?"'":"")+l.replace(/"/g,'""')}"`).join('\r\n'):text;save(new Blob([format==='txt'||format==='csv'?'\ufeff':'',output],{type:format==='html'?'text/html;charset=utf-8':format==='json'?'application/json':'text/plain;charset=utf-8'}),name+'.'+format);}
-export async function cryptFile(file:File,password:string,encrypt:boolean){if(file.size>20*1024*1024)throw Error('size');let bytes=new Uint8Array(await file.arrayBuffer());if(!encrypt&&new TextDecoder().decode(bytes.slice(0,5))==='TPPF1'){const plain=await decryptLegacy(bytes,password);save(new Blob([plain]),file.name.replace(/\.enc$/,'')+'.decrypted');return;}let salt:Uint8Array,iv:Uint8Array;if(encrypt){salt=crypto.getRandomValues(new Uint8Array(16));iv=crypto.getRandomValues(new Uint8Array(12));}else{if(new TextDecoder().decode(bytes.slice(0,5))!=='DPRO1'||bytes.length<49)throw Error('format');salt=bytes.slice(5,21);iv=bytes.slice(21,33);bytes=bytes.slice(33);}const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:salt as any,iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);const out=await crypto.subtle[encrypt?'encrypt':'decrypt']({name:'AES-GCM',iv:iv as any},key,bytes);save(new Blob(encrypt?[new TextEncoder().encode('DPRO1'),salt as any,iv as any,out]:[out]),encrypt?file.name+'.dpro':file.name.replace(/\.dpro$/,'')+'.decrypted');}
+import { UserError } from './errors';
+import { exportDocument as baseExportDocument } from './export';
+import { IMAGE_EXTENSIONS, LIMITS, type ExportFormat } from './limits';
+import { takeNotes } from './notes';
+import { readArchive, readDocx, readSpreadsheet } from './readers/office';
+import { type ProgressFn, recognizeText, releaseOcr } from './readers/ocr';
+import { readPdf } from './readers/pdf';
+import { readPlainText } from './readers/text';
+
+export { cryptFile } from './crypto';
+export { statistics, transform } from './text-tools';
+export { releaseOcr, takeNotes };
+
+/** Loose string in, validated against ExportFormat internally — keeps callers from needing the union type. */
+export function exportDocument(text: string, format: string, rawName: string): Promise<void> {
+  return baseExportDocument(text, format as ExportFormat, rawName);
+}
+
+/** "%PDF-" magic bytes beat the file extension — a mislabeled .txt that's really a PDF still reads as one. */
+function detectExtension(file: File, data: ArrayBuffer): string {
+  const declared = file.name.split('.').pop()?.toLowerCase() ?? '';
+  const looksLikePdf = new TextDecoder().decode(data.slice(0, 5)) === '%PDF-';
+  return looksLikePdf ? 'pdf' : declared;
+}
+
+/** Reads any supported file into plain text. Throws UserError with an Arabic message on failure. */
+export async function readDocument(file: File, encoding: string, ocr: boolean, update: ProgressFn): Promise<string> {
+  if (file.size > LIMITS.fileBytes) throw new UserError('حجم الملف يتجاوز 20 MB.');
+
+  const data = await file.arrayBuffer();
+  const extension = detectExtension(file, data);
+
+  const text = await readByExtension(file, data, extension, encoding, ocr, update);
+
+  if (text.length > LIMITS.chars) throw new UserError('المحتوى أكبر من مليوني حرف.');
+  if (!text.trim()) throw new UserError('لم يتم العثور على نص.');
+  return text;
+}
+
+function readByExtension(
+  file: File,
+  data: ArrayBuffer,
+  extension: string,
+  encoding: string,
+  ocr: boolean,
+  update: ProgressFn,
+): Promise<string> | string {
+  if (IMAGE_EXTENSIONS.includes(extension)) {
+    if (!ocr) throw new UserError('فعّل OCR لقراءة الصور.');
+    return recognizeText(file, update);
+  }
+  switch (extension) {
+    case 'pdf':
+      return readPdf(data, ocr, update);
+    case 'docx':
+      return readDocx(data);
+    case 'xlsx':
+    case 'xls':
+      return readSpreadsheet(data);
+    case 'pptx':
+    case 'odt':
+    case 'epub':
+      return readArchive(data, extension);
+    default:
+      return readPlainText(data, extension, encoding);
+  }
+}
