@@ -1,6 +1,8 @@
-# Disha Pro Web
+# ParseFlow — a Disha Pro Studio product
 
-نسخة ويب عربية مبنية على وظائف معالجة النصوص في سكريبت Disha Galal. السكريبت الأصلي محفوظ دون تعديل داخل reference. هذه إعادة تنفيذ للوظائف المناسبة للمتصفح، وليست تشغيل Python على الخادم.
+نسخة ويب ثنائية اللغة (عربي أولًا، وإنجليزي كامل) مبنية على وظائف معالجة النصوص في سكريبت Disha Galal، ومدمجة هنا مع واجهة ParseFlow الاحترافية (الاسم، الشعار، وهوية الألوان الفولاذية/السماوية الداكنة). السكريبت الأصلي محفوظ دون تعديل داخل `reference/`. هذه إعادة تنفيذ للوظائف المناسبة للمتصفح، وليست تشغيل Python على الخادم.
+
+**ParseFlow is a bilingual (Arabic-first, full English) browser-based document & text studio.** It merges the full feature set of Disha Pro Studio (OCR, encoding tools, cleanup, Arabic-aware search & replace, diff/compare, AES-GCM encryption, session save/restore, and reading/writing 20+ file formats including code & config files) with the ParseFlow product identity — name, logo, and the dark navy/cyan/steel brand palette. Toggle the language from the header at any time; the whole layout mirrors between RTL and LTR.
 
 ## المتاح
 - نصوص UTF-8 / Windows-1256 / UTF-16 LE / ISO-8859-6، واستخراج HTML كنص دون تشغيله.

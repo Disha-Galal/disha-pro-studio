@@ -8,7 +8,8 @@ import { readPdf } from './readers/pdf';
 import { readPlainText } from './readers/text';
 
 export { cryptFile } from './crypto';
-export { statistics, transform } from './text-tools';
+export { statistics, transform, buildRegex, findCount, replaceInText, groupSimilar } from './text-tools';
+export type { FindOpts } from './text-tools';
 export { releaseOcr, takeNotes };
 
 /** Loose string in, validated against ExportFormat internally — keeps callers from needing the union type. */
