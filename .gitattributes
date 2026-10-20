@@ -1,0 +1,3 @@
+*.pdf binary
+*.enc binary
+public/ocr/core/LICENSE whitespace=-blank-at-eof
