@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'ParseFlow | استوديو النصوص والملفات من Disha Pro Studio',
+  title: 'Disha Pro Studio | استوديو ذكي لمعالجة الملفات والمستندات',
   description:
-    'ParseFlow — اقرأ، نظّف، حرّر وحوّل مستنداتك محليًا داخل متصفحك. Read, clean, edit and convert your documents locally in your browser.',
+    'Disha Pro Studio — استوديو ذكي لمعالجة الملفات والمستندات. Extract · Edit · Convert · Analyze · Create. معالجة محلية داخل متصفحك.',
   icons: { icon: '/favicon.svg', shortcut: '/favicon.svg' },
 };
 

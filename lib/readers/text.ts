@@ -5,16 +5,16 @@ import { TEXT_EXTENSIONS } from '../limits';
 /** Decodes a plain-text (or HTML) file with the chosen encoding; rejects unsupported or binary content. */
 export function readPlainText(data: ArrayBuffer, extension: string, encoding: string): string {
   if (!TEXT_EXTENSIONS.includes(extension)) {
-    throw new UserError('صيغة غير مدعومة. جرّب TXT أو PDF أو DOCX.');
+    throw new UserError('unsupportedFile');
   }
 
   let text: string;
   try {
     text = new TextDecoder(encoding, { fatal: true }).decode(data);
   } catch {
-    throw new UserError('الترميز غير مناسب. اختر ترميزًا آخر وأعد فتح الملف.');
+    throw new UserError('encodingFailed');
   }
-  if (text.includes('\0')) throw new UserError('يبدو أن الملف ثنائي وليس نصيًا.');
+  if (text.includes('\0')) throw new UserError('fileMismatch');
 
   return extension === 'html' || extension === 'htm' ? htmlToText(text) : text;
 }

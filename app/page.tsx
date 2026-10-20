@@ -14,26 +14,34 @@ import {
   Search,
   ShieldCheck,
   Undo2,
+  Redo2,
+  Sparkles,
+  X,
   Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { LANG_STORAGE_KEY, type Lang, t } from '@/lib/i18n';
+import { type Lang, t } from '@/lib/i18n';
 import {
   cryptFile,
   type FindOpts,
-  findCount,
   readDocument,
   exportDocument,
   releaseOcr,
-  replaceInText,
-  statistics,
   takeNotes,
-  transform,
 } from '@/lib/processor';
 
+import { useDocument } from '@/hooks/use-document';
+import { useLanguage } from '@/hooks/use-language';
+import { useWorkerValue } from '@/hooks/use-worker-value';
+import { runJob } from '@/lib/workers/client';
+import { LIMITS } from '@/lib/limits';
+import { ACCEPT_ATTRIBUTE } from '@/lib/validate';
+import { AiPanel } from '@/components/parseflow/ai-panel';
+
+type Status = {code:string;detail?:string;count?:number};
 type Item = { name: string; text: string };
 
 const NUM_LOCALE: Record<Lang, string> = { ar: 'ar-EG', en: 'en-US' };
@@ -78,32 +86,34 @@ function BrandMark({ size = 26 }: { size?: number }) {
 }
 
 export default function Home() {
-  const [lang, setLang] = useState<Lang>('ar');
+  const [lang, setLang] = useLanguage();
   const L = (key: Parameters<typeof t>[1]) => t(lang, key);
   const dir = lang === 'ar' ? 'rtl' : 'ltr';
 
   useEffect(() => {
-    const saved = typeof window !== 'undefined' ? window.localStorage.getItem(LANG_STORAGE_KEY) : null;
-    if (saved === 'ar' || saved === 'en') setLang(saved);
-  }, []);
-  useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = dir;
-    try {
-      window.localStorage.setItem(LANG_STORAGE_KEY, lang);
-    } catch {
-      /* private browsing / storage disabled — language just won't persist */
-    }
   }, [lang, dir]);
 
-  const [text, setText] = useState(''),
-    [history, setHistory] = useState<string[]>([]),
-    [files, setFiles] = useState<Item[]>([]),
+  const doc = useDocument();
+  const {text, revision, current: documentRef} = doc;
+  const [editorWindow,setEditorWindow]=useState({start:0,length:100000});
+  const isLarge=text.length>200000;
+  const requestedStart=isLarge?Math.min(editorWindow.start,Math.floor((text.length-1)/100000)*100000):0;
+  const editorStart=requestedStart>0&&/[\uDC00-\uDFFF]/.test(text[requestedStart])&&/[\uD800-\uDBFF]/.test(text[requestedStart-1])?requestedStart-1:requestedStart;
+  const requestedEnd=isLarge?Math.min(text.length,editorStart+editorWindow.length):text.length;
+  const editorEnd=requestedEnd<text.length&&/[\uD800-\uDBFF]/.test(text[requestedEnd-1])?requestedEnd+1:requestedEnd;
+  function editVisible(value:string){
+    const next=text.slice(0,editorStart)+value+text.slice(editorEnd);
+    if(change(next,true))setEditorWindow({start:editorStart,length:next.length>200000&&isLarge&&value.length<=120000?Math.max(1,value.length):100000});
+  }
+  const [files, setFiles] = useState<Item[]>([]),
     [busy, setBusy] = useState(false),
-    [message, setMessage] = useState(''),
+    [cancellable, setCancellable] = useState(false),
+    [messages, setMessages] = useState<Status[]>([]),
     [encoding, setEncoding] = useState('utf-8'),
     [format, setFormat] = useState('txt'),
-    [name, setName] = useState('parseflow-document'),
+    [name, setName] = useState('disha-document'),
     [find, setFind] = useState(''),
     [replacement, setReplacement] = useState(''),
     [findOpts, setFindOpts] = useState<FindOpts>({ regex: false, caseSensitive: false, arabic: true }),
@@ -115,67 +125,71 @@ export default function Home() {
     [similarReport, setSimilarReport] = useState('');
   const picker = useRef<HTMLInputElement>(null);
   const sessionPicker = useRef<HTMLInputElement>(null);
-  const stats = useMemo(() => statistics(text), [text]);
-  const matchCount = useMemo(() => (find ? findCount(text, find, findOpts) : 0), [text, find, findOpts]);
-
-  function change(newText: string) {
-    if (newText.length > 2_000_000) {
-      setMessage(L('errFileTooLarge'));
-      return;
-    }
-    setHistory((h) => [...h.slice(-9), text]);
-    setText(newText);
+  const importPanel = useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{if(window.matchMedia('(max-width: 680px)').matches&&importPanel.current)importPanel.current.open=false;},[]);
+  const activeTask = useRef<AbortController | null>(null);
+  const savedRevision = useRef(0);
+  const statsInput = useMemo(()=>({text}),[text]);
+  const countInput = useMemo(()=>({text,query:find,options:findOpts}),[text,find,findOpts]);
+  const stats = useWorkerValue('stats',statsInput,revision,{words:0,chars:0,lines:0,minutes:0,top:[]});
+  const matchCount = useWorkerValue('count',countInput,revision,0);
+  function setMessage(code:string){setMessages([{code}]);}
+  function showError(error:unknown){
+    setMessage(error instanceof Error && error.name==='AbortError' ? 'cancelled' : error instanceof Error && error.name==='UserError' ? error.message : 'processingFailed');
   }
+  function change(next:string,typing=false,expectedRevision?:number){
+    if(!doc.commit(next,typing,expectedRevision)){setMessage(next.length>LIMITS.chars?'errFileTooLarge':'staleResult');return false;}return true;
+  }
+  useEffect(()=>{
+    const beforeUnload=(event:BeforeUnloadEvent)=>{if(documentRef.current.text && documentRef.current.revision!==savedRevision.current){event.preventDefault();event.returnValue='';}};
+    window.addEventListener('beforeunload',beforeUnload);
+    return ()=>window.removeEventListener('beforeunload',beforeUnload);
+  },[documentRef]);
+  useEffect(()=>()=>{activeTask.current?.abort();void releaseOcr();},[]);
 
-  async function load(list: FileList | null) {
-    if (!list) return;
-    setBusy(true);
-    setMessage(L('loadingFiles'));
-    const result: Item[] = [];
-    const errors: string[] = [];
-    takeNotes();
-    try {
-      for (const f of Array.from(list).slice(0, 10)) {
-        try {
-          const fileText = await readDocument(f, encoding, ocr, setMessage);
-          result.push({ name: f.name, text: fileText });
-        } catch (e) {
-          errors.push(f.name + ': ' + (e as Error).message);
+  async function perform(work:(signal:AbortSignal,at:number)=>Promise<void>){
+    if(activeTask.current)return;
+    const controller=new AbortController();activeTask.current=controller;setBusy(true);setCancellable(true);
+    const at=doc.current.current.revision;
+    try{await work(controller.signal,at);}catch(e){showError(e);}finally{
+      if(activeTask.current===controller){activeTask.current=null;setBusy(false);setCancellable(false);}
+    }
+  }
+  async function load(list:FileList|null){
+    if(!list||activeTask.current||busy)return;
+    const selected=Array.from(list);
+    if(picker.current)picker.current.value='';
+    if(selected.length>LIMITS.batchFiles){setMessage('errMaxFiles');return;}
+    if(selected.reduce((n,f)=>n+f.size,0)>LIMITS.batchBytes){setMessage('batchLimit');return;}
+    await perform(async(signal,at)=>{
+      setMessage('loadingFiles');takeNotes();
+      const result:Item[]=[],errors:Status[]=[];
+      try{
+        for(const file of selected){
+          signal.throwIfAborted();
+          try{const fileText=await readDocument(file,encoding,ocr,setMessage,signal);result.push({name:file.name,text:fileText});}
+          catch(e){if(signal.aborted)throw e;errors.push({code:e instanceof Error&&e.name==='UserError'?e.message:'processingFailed',detail:file.name});}
         }
-      }
-      setFiles((old) => [...old, ...result].slice(-20));
-      if (result.length) {
-        change([text, ...result.map((x) => x.text)].filter(Boolean).join('\n\n'));
-        setName(result[0].name.replace(/\.[^.]+$/, ''));
-      }
-      setMessage(
-        [
-          result.length ? `${L('filesReadMsg')}: ${result.length} • ${L('reviewMsg')}` : '',
-          ...errors,
-          ...takeNotes(),
-          list.length > 10 ? L('errMaxFiles') : '',
-        ]
-          .filter(Boolean)
-          .join(' • '),
-      );
-    } finally {
-      try {
-        await releaseOcr();
-      } catch {
-        setMessage((m) => m + ' • ' + L('ocrCloseFail'));
-      }
-      setBusy(false);
-      if (picker.current) picker.current.value = '';
-    }
+        signal.throwIfAborted();
+        const merged=[text,...result.map(f=>f.text)].filter(Boolean).join('\n\n');
+        if(merged.length>LIMITS.chars){setMessage('errFileTooLarge');return;}
+        setFiles(old=>[...old,...result].slice(-20));
+        if(result.length){if(!change(merged,false,at))return;setName(result[0].name.replace(/\.[^.]+$/,''));}
+        setMessages([{code:'filesReadMsg',count:result.length},...errors,...takeNotes().map(code=>({code}))]);
+      }finally{await releaseOcr();}
+    });
   }
+  function cancelTask(){activeTask.current?.abort();setMessage('cancelled');}
 
   async function runExport() {
+    const at=doc.current.current.revision;
     setBusy(true);
     try {
       await exportDocument(text, format, name);
-      setMessage(format === 'pdf' ? L('pdfHint') : L('exportReady'));
+      savedRevision.current=at;
+      setMessage(format === 'pdf' ? 'pdfHint' : 'exportReady');
     } catch (e) {
-      setMessage((e as Error).message);
+      showError(e);
     } finally {
       setBusy(false);
     }
@@ -186,10 +200,10 @@ export default function Home() {
     setBusy(true);
     try {
       await cryptFile(cryptoFile, password, mode);
-      setMessage(L('cryptoDone'));
+      setMessage('cryptoDone');
       setPassword('');
     } catch {
-      setMessage(L('cryptoFail'));
+      setMessage('cryptoFail');
     } finally {
       setBusy(false);
     }
@@ -197,16 +211,17 @@ export default function Home() {
 
   function saveSession() {
     const blob = new Blob(
-      [JSON.stringify({ app: 'parseflow-session', version: 1, text, name, format, encoding }, null, 2)],
+      [JSON.stringify({ app: 'disha-pro-session', version: 1, text, name, format, encoding }, null, 2)],
       { type: 'application/json' },
     );
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'parseflow-session.json';
+    a.download = 'disha-pro-session.json';
+    savedRevision.current=doc.current.current.revision;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    setMessage(L('sessionSaved'));
+    setMessage('sessionSaved');
   }
 
   async function restoreSession(file: File | undefined) {
@@ -225,27 +240,32 @@ export default function Home() {
         !['utf-8', 'windows-1256', 'utf-16le', 'iso-8859-6'].includes(d.encoding)
       )
         throw Error();
+      if(text&&!window.confirm(L('replaceConfirm')))return;
       change(d.text);
       setName(d.name);
       setFormat(d.format);
       setEncoding(d.encoding);
-      setMessage(L('sessionRestored'));
+      setMessage('sessionRestored');
     } catch {
-      setMessage(L('sessionInvalid'));
+      setMessage('sessionInvalid');
     } finally {
       if (sessionPicker.current) sessionPicker.current.value = '';
     }
   }
 
-  function runReplaceAll() {
-    const { text: next, count } = replaceInText(text, find, replacement, findOpts);
-    if (count > 0) change(next);
-    setMessage(`${count} ${L('matchesWord')}`);
-  }
-
-  function runSimilar() {
-    setSimilarReport(transform(text, 'similar'));
-  }
+  async function runReplaceAll(){await perform(async(signal,at)=>{
+    const result=await runJob('replace',{text,query:find,replacement,options:findOpts},{signal,revision:at});
+    if(change(result.text,false,at))setMessages([{code:'matchesWord',count:result.count}]);
+  });}
+  async function runTransform(tool:string){await perform(async(signal,at)=>{
+    const result=await runJob('transform',{text,tool},{signal,revision:at});
+    if(doc.current.current.revision!==at){setMessage('staleResult');return;}
+    if(tool==='similar')setSimilarReport(result);else if(change(result,false,at))setMessage('modifiedMsg');
+  });}
+  async function runCompare(){await perform(async(signal,at)=>{
+    const result=await runJob('diff',{text,other},{signal,revision:at});
+    if(doc.current.current.revision===at)setDiff(result);else setMessage('staleResult');
+  });}
 
   const CLEAN_TOOLS: [string, string][] = [
     ['clean', L('toolClean')],
@@ -273,18 +293,17 @@ export default function Home() {
   return (
     <div dir={dir}>
       <header>
-        <a className="brand" href="/">
+        <button type="button" className="brand" onClick={()=>document.querySelector('.editor')?.scrollIntoView({block:'center'})}>
           <span className="brand-icon">
             <BrandMark />
           </span>
           <span>
             <span className="brand-name">
-              {lang === 'ar' ? 'بارس' : 'Parse'}
-              <b>{lang === 'ar' ? 'فلو' : 'Flow'}</b>
+              Disha <b>Pro Studio</b>
             </span>
-            <small>{L('brandTagline')} · {L('brandParent')}</small>
+            <small>{L('brandTagline')}</small>
           </span>
-        </a>
+        </button>
         <div className="private">
           <ShieldCheck size={17} /> {L('privacyBadge')}
         </div>
@@ -299,9 +318,10 @@ export default function Home() {
           <div>
             <div className="eyebrow">{L('eyebrow')}</div>
             <h1>
-              {L('heroTitle1')} <span>{L('heroTitle2')}</span>
+              Disha <span>Pro Studio</span>
             </h1>
-            <p>{L('heroSubtitle')}</p>
+            <p>{L('brandTagline')}</p>
+            <div className="brand-capabilities" dir="ltr">Extract · Edit · Convert · Analyze · Create</div>
           </div>
           <div className="signature" dir="ltr">
             {L('signatureBuiltBy')}
@@ -312,7 +332,8 @@ export default function Home() {
 
         <div className="workspace">
           <aside>
-            <section className="panel import-panel">
+            <details ref={importPanel} className="panel import-panel" open>
+              <summary>{L('chooseFiles')}</summary>
               <div className="section-label">
                 <span>01</span> {L('step1')}
               </div>
@@ -332,13 +353,13 @@ export default function Home() {
                 <Button disabled={busyDisabled} onClick={() => picker.current?.click()}>
                   {L('chooseFiles')} <Upload size={16} />
                 </Button>
-                <input ref={picker} type="file" multiple hidden onChange={(e) => load(e.target.files)} />
+                <input ref={picker} type="file" accept={ACCEPT_ATTRIBUTE} multiple hidden onChange={(e) => load(e.target.files)} />
                 <small>{L('dropHint')}</small>
               </div>
               <div className="formats">{L('formatsList')}</div>
               <label className="field">
                 {L('encodingLabel')}
-                <select value={encoding} onChange={(e) => setEncoding(e.target.value)}>
+                <select disabled={busyDisabled} value={encoding} onChange={(e) => setEncoding(e.target.value)}>
                   <option value="utf-8">{L('encodingUtf8')}</option>
                   <option value="windows-1256">{L('encodingWin1256')}</option>
                   <option value="utf-16le">{L('encodingUtf16')}</option>
@@ -346,10 +367,10 @@ export default function Home() {
                 </select>
               </label>
               <label className="check">
-                <input type="checkbox" checked={ocr} onChange={(e) => setOcr(e.target.checked)} /> {L('ocrLabel')}
+                <input type="checkbox" disabled={busyDisabled} checked={ocr} onChange={(e) => setOcr(e.target.checked)} /> {L('ocrLabel')}
               </label>
               <p className="hint">{L('ocrHint')}</p>
-            </section>
+            </details>
 
             <section className="panel queue">
               <h3>
@@ -357,9 +378,9 @@ export default function Home() {
               </h3>
               {files.length ? (
                 files.map((f, i) => (
-                  <button
-                    key={i}
+                  <div className="queue-row" key={i}><button
                     onClick={() => {
+                      if(text && !window.confirm(L('replaceConfirm')))return;
                       change(f.text);
                       setName(f.name.replace(/\.[^.]+$/, ''));
                     }}
@@ -369,7 +390,7 @@ export default function Home() {
                     <FileText size={18} />
                     <span dir="auto">{f.name}</span>
                     <Check size={14} />
-                  </button>
+                  </button><button type="button" className="queue-remove" aria-label={L('removeFile')+': '+f.name} onClick={()=>setFiles(old=>old.filter((_,index)=>index!==i))}><X size={16}/></button></div>
                 ))
               ) : (
                 <p className="hint">{L('queueEmpty')}</p>
@@ -388,14 +409,12 @@ export default function Home() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    disabled={!history.length || busyDisabled}
-                    onClick={() => {
-                      setText(history.at(-1)!);
-                      setHistory((h) => h.slice(0, -1));
-                    }}
+                    disabled={!doc.past.length}
+                    onClick={doc.undo}
                   >
                     <Undo2 size={16} /> {L('undo')}
                   </Button>
+                  <Button variant="ghost" size="sm" disabled={!doc.future.length} onClick={doc.redo}><Redo2 size={16}/>{L('redo')}</Button>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -403,9 +422,9 @@ export default function Home() {
                     onClick={async () => {
                       try {
                         await navigator.clipboard.writeText(text);
-                        setMessage(L('copied'));
+                        setMessage('copied');
                       } catch {
-                        setMessage(L('copyFailed'));
+                        setMessage('copyFailed');
                       }
                     }}
                   >
@@ -416,12 +435,21 @@ export default function Home() {
               <Textarea
                 aria-label={L('step2')}
                 dir="auto"
-                value={text}
-                disabled={busyDisabled}
-                onChange={(e) => setText(e.target.value.slice(0, 2_000_000))}
+                value={text.slice(editorStart,editorEnd)}
+                wrap={text.length>100000?'off':'soft'}
+                spellCheck={text.length<=100000}
+                onChange={(e) => editVisible(e.target.value)}
+                onPaste={(e)=>{const el=e.currentTarget;const pasted=e.clipboardData.getData('text');if(text.length-(el.selectionEnd-el.selectionStart)+pasted.length>LIMITS.chars){e.preventDefault();setMessage('errFileTooLarge');}}}
+                onKeyDown={(e)=>{if((e.ctrlKey||e.metaKey)&&!e.nativeEvent.isComposing){if(e.key.toLowerCase()==='z'){e.preventDefault();if(e.shiftKey)doc.redo();else doc.undo();}else if(e.key.toLowerCase()==='y'){e.preventDefault();doc.redo();}}}}
                 placeholder={L('editorPlaceholder')}
                 className="editor"
               />
+              {isLarge&&<div className="large-document-hint">
+                <p className="hint">{L('largeDocumentMode')}</p>
+                <div className="tools"><Button variant="outline" size="sm" disabled={editorStart===0} onClick={()=>setEditorWindow({start:Math.max(0,editorStart-100000),length:100000})}>{L('previousPart')}</Button>
+                  <span>{(editorStart+1).toLocaleString(NUM_LOCALE[lang])}–{editorEnd.toLocaleString(NUM_LOCALE[lang])} / {text.length.toLocaleString(NUM_LOCALE[lang])}</span>
+                  <Button variant="outline" size="sm" disabled={editorEnd>=text.length} onClick={()=>setEditorWindow({start:editorEnd,length:100000})}>{L('nextPart')}</Button></div>
+              </div>}
               <div className="stats">
                 <span>
                   <b>{stats.words.toLocaleString(NUM_LOCALE[lang])}</b> {L('statWords')}
@@ -439,7 +467,9 @@ export default function Home() {
             </section>
 
             <div role="status" aria-live="polite" className={'status ' + (busyDisabled ? 'working' : '')}>
-              {busyDisabled ? <span className="spinner" /> : <ShieldCheck size={16} />} {message || L('readyStatus')}
+              {busyDisabled ? <span className="spinner" /> : <ShieldCheck size={16} />}
+              <span>{messages.length?messages.map((m,i)=><span key={i}>{i>0?' • ':''}{m.count!==undefined?m.count.toLocaleString(NUM_LOCALE[lang])+' ':''}{L(m.code)}{m.detail?' — '+m.detail:''}</span>):L('readyStatus')}</span>
+              {cancellable&&<Button variant="outline" size="sm" onClick={cancelTask}>{L('cancel')}</Button>}
             </div>
 
             <section className="panel toolbox">
@@ -454,6 +484,7 @@ export default function Home() {
                   <TabsTrigger value="analysis">
                     <Braces size={16} /> {L('tabAnalysis')}
                   </TabsTrigger>
+                  <TabsTrigger value="studio"><Sparkles size={16}/>{L('tabStudio')}</TabsTrigger>
                   <TabsTrigger value="secure">
                     <LockKeyhole size={16} /> {L('tabSecure')}
                   </TabsTrigger>
@@ -467,10 +498,7 @@ export default function Home() {
                         variant="outline"
                         key={id}
                         disabled={!text || busyDisabled}
-                        onClick={() => {
-                          change(transform(text, id));
-                          setMessage(L('modifiedMsg'));
-                        }}
+                        onClick={()=>runTransform(id)}
                       >
                         {label}
                       </Button>
@@ -519,11 +547,11 @@ export default function Home() {
                     </label>
                   </div>
                   <p className="hint">
-                    {find ? Math.max(matchCount, 0) : 0} {L('matchesWord')}
+                    {matchCount < 0 ? L('invalidSearch') : `${find ? matchCount : 0} ${L('matchesWord')}`}
                   </p>
                   <div className="tools">
                     {EXTRACT_TOOLS.map(([id, label]) => (
-                      <Button variant="outline" key={id} disabled={!text || busyDisabled} onClick={() => change(transform(text, id))}>
+                      <Button variant="outline" key={id} disabled={!text || busyDisabled} onClick={()=>runTransform(id)}>
                         {label}
                       </Button>
                     ))}
@@ -544,22 +572,19 @@ export default function Home() {
                     )}
                   </div>
                   <div className="tools">
-                    <Button variant="outline" disabled={!text || busyDisabled} onClick={runSimilar}>
+                    <Button variant="outline" disabled={!text || busyDisabled} onClick={()=>runTransform('similar')}>
                       {L('similarBtn')}
                     </Button>
                   </div>
                   {similarReport && <pre className="similar-report" dir="auto">{similarReport}</pre>}
                   <label>
                     {L('compareLabel')}
-                    <Textarea value={other} onChange={(e) => setOther(e.target.value.slice(0, 100_000))} dir="auto" />
+                    <Textarea value={other} onChange={(e)=>{if(e.target.value.length>100000)setMessage('compareLimit');else setOther(e.target.value);}} dir="auto" />
                   </label>
                   <Button
                     variant="outline"
                     disabled={busyDisabled || text.length > 100_000}
-                    onClick={async () => {
-                      const { diffLines } = await import('diff');
-                      setDiff(diffLines(text, other, { timeout: 1500 }) || []);
-                    }}
+                    onClick={runCompare}
                   >
                     {L('compareBtn')}
                   </Button>
@@ -573,6 +598,7 @@ export default function Home() {
                   </div>
                 </TabsContent>
 
+                <TabsContent value="studio"><AiPanel lang={lang} text={text} revision={revision} onApply={(output,at)=>change(output,false,at)} /></TabsContent>
                 <TabsContent value="secure">
                   <h3>{L('secureTitle')}</h3>
                   <p className="hint">{L('secureHint')}</p>

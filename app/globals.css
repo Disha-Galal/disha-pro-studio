@@ -395,3 +395,56 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   footer { flex-direction: column; }
   .tools button { flex-grow: 1; }
 }
+
+/* Disha Pro Studio: retain navy/cyan identity and keep document editing close on mobile. */
+.brand { text-align: start; background: transparent; border: 0; cursor: pointer; min-width: 0; }
+.brand-name { white-space: nowrap; }
+.brand-capabilities { color: #8fd9ec; font-size: 13px; letter-spacing: .08em; margin-top: 12px; }
+.import-panel > summary { cursor: pointer; font-weight: 600; color: #cfe6f2; margin-bottom: 16px; min-height: 32px; }
+.queue-row { display: flex; align-items: center; min-width: 0; }
+.queue-row .file-row { flex: 1; min-width: 0; }
+.queue-remove { padding: 12px; color: #a9bbd0; }
+.studio-controls { display: flex; gap: 16px; flex-wrap: wrap; margin: 14px 0; }
+.studio-controls label { flex: 1; min-width: 160px; }
+.studio-panel select { display: block; width: 100%; margin-top: 8px; }
+.studio-metadata { color: #8fe9fb; background: #123244; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.9; }
+.studio-preview { min-height: 220px !important; line-height: 1.8; }
+.studio-result { margin-top: 16px; min-width: 0; }
+.studio-result blockquote { border-inline-start: 2px solid #22d3ee; margin: 12px 0; padding-inline-start: 12px; overflow-wrap: anywhere; }
+.stale { color: #ffd29d; }
+.status { flex-wrap: wrap; overflow-wrap: anywhere; }
+.status > span { min-width: 0; }
+button, input, select { min-height: 40px; }
+input[type=checkbox] { min-height: 18px; min-width: 18px; }
+@media (max-width: 900px) {
+  .brand small { max-width: 230px; white-space: normal; line-height: 1.6; }
+}
+@media (max-width: 680px) {
+  header { height: auto; min-height: 88px; gap: 8px; padding-block: 12px; }
+  .brand-name { font-size: 16px; }
+  .brand small { font-size: 10px; max-width: 190px; }
+  .brand-icon { display: none; }
+  .private { display: none; }
+  .lang-toggle { min-width: 66px; margin-inline-start: auto; }
+  .brand-capabilities { font-size: 10px; letter-spacing: .03em; }
+  .workspace { display: grid; grid-template-columns: minmax(0,1fr); }
+  .workspace > aside { display: contents; }
+  .workspace > .work-main { display: contents; }
+  .import-panel { order: 0; }
+  .editor-panel { order: 1; }
+  .status { order: 2; }
+  .toolbox { order: 3; }
+  .queue { order: 4; }
+  .session-panel { order: 5; }
+  .export { order: 6; }
+  .import-panel:not([open]) > summary { margin: 0; }
+  .editor-actions { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+.editor { field-sizing: fixed; height: 360px; max-height: 70vh; }
+.studio-preview { field-sizing: fixed; height: 280px; max-height: 60vh; }
+
+.large-document-hint { padding: 12px 20px; border-top: 1px solid #1e2c44; }
+.large-document-hint .tools { align-items: center; font-size: 12px; }

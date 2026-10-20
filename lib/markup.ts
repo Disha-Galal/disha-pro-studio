@@ -1,27 +1,34 @@
+import { Parser } from 'htmlparser2';
+import { SaxesParser } from 'saxes';
 import { UserError } from './errors';
+import { LIMITS } from './limits';
 
-/** Parse into an inert document; never insert uploaded markup into the live page. */
+/** Event parsers work in Workers and never load resources or insert source into live DOM. */
 export function htmlToText(source: string): string {
-  const doc = new DOMParser().parseFromString(source, 'text/html');
-  doc.querySelectorAll('script,style,noscript,iframe,object,template').forEach(e => e.remove());
-  doc.querySelectorAll('p,div,br,li,h1,h2,h3,h4,h5,h6,tr,section,article,blockquote,pre').forEach(e => e.append('\n'));
-  doc.querySelectorAll('td,th').forEach(e => e.append('\t'));
-  return (doc.body.textContent || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  let text = '', hidden = 0;
+  const skip = new Set(['script','style','noscript','iframe','object','template']);
+  const block = new Set(['p','div','br','li','h1','h2','h3','h4','h5','h6','tr','section','article','blockquote','pre']);
+  const parser = new Parser({
+    onopentag(name) { if (skip.has(name)) hidden++; if (!hidden && name==='br') text+='\n'; },
+    ontext(value) { if (!hidden) text+=value; if (text.length>LIMITS.chars) throw new UserError('errFileTooLarge'); },
+    onclosetag(name) { if (skip.has(name)) hidden--; if (!hidden) { if(block.has(name)) text+='\n'; if(name==='td'||name==='th') text+='\t'; } },
+  }, {decodeEntities:true});
+  parser.write(source); parser.end();
+  return text.replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
 }
-
 export function xmlParagraphs(source: string): string {
-  const doc = new DOMParser().parseFromString(source, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length) throw new UserError('محتوى XML غير صالح.');
-  const paragraphs = [...doc.getElementsByTagName('*')].filter(e => ['p', 'h'].includes(e.localName));
-  return paragraphs.filter(e => ![...e.getElementsByTagName('*')].some(c => ['p','h'].includes(c.localName)))
-    .map(e => e.textContent || '').join('\n') || doc.documentElement.textContent || '';
+  let text='';
+  const parser = new SaxesParser();
+  parser.on('doctype',()=>{throw new UserError('fileMismatch');});
+  parser.on('text',value=>{text+=value;if(text.length>LIMITS.chars)throw new UserError('errFileTooLarge');});
+  parser.on('cdata',value=>{text+=value;if(text.length>LIMITS.chars)throw new UserError('errFileTooLarge');});
+  parser.on('opentag',tag=>{if(['tab','br'].includes(tag.name.split(':').pop()!))text+=tag.name.endsWith('tab')?'\t':'\n';});
+  parser.on('closetag',tag=>{if(['p','h'].includes(tag.name.split(':').pop()!))text+='\n';});
+  try { parser.write(source).close(); } catch(e) { if(e instanceof UserError)throw e;throw new UserError('fileMismatch'); }
+  return text.trim();
 }
-
-/** Attributes from a single XML opening tag (e.g. an EPUB manifest item). */
-export function tagAttrs(tag: string): Record<string, string> {
-  const attrs: Record<string, string> = Object.create(null);
-  for (const match of tag.matchAll(/([\w:.-]+)\s*=\s*(["'])([\s\S]*?)\2/g)) {
-    attrs[match[1]] = match[3].replace(/&(?:amp|quot|apos|lt|gt);/g, entity => ({'&amp;':'&','&quot;':'"','&apos;':"'",'&lt;':'<','&gt;':'>'}[entity]!));
-  }
+export function tagAttrs(tag: string): Record<string,string> {
+  const attrs: Record<string,string> = Object.create(null);
+  for(const m of tag.matchAll(/([\w:.-]+)\s*=\s*(["'])([\s\S]*?)\2/g)) attrs[m[1]]=m[3].replace(/&(?:amp|quot|apos|lt|gt);/g,e=>({'&amp;':'&','&quot;':'"','&apos;':"'",'&lt;':'<','&gt;':'>'}[e]!));
   return attrs;
 }

@@ -15,6 +15,10 @@ const eslintConfig = defineConfig([
     ".sites-runtime/**",
     // Published PDF.js worker is an upstream minified asset, not application source.
     "public/pdf.worker.min.mjs",
+    // Version-pinned Tesseract upstream assets; licensed separately.
+    "public/ocr/**",
+    "test-results/**",
+    "playwright-report/**",
   ]),
   {
     files: ["components/ui/**/*.{ts,tsx}", "hooks/use-mobile.ts"],

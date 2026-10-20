@@ -1,0 +1,20 @@
+{
+  "date": "2026-10-20",
+  "before": {
+    "critical": 1,
+    "high": 32,
+    "moderate": 24,
+    "low": 8
+  },
+  "after": {
+    "critical": 0,
+    "high": 1,
+    "moderate": 1,
+    "low": 0
+  },
+  "remaining": [
+    "GHSA-vfj7-8cjw-p6xm",
+    "GHSA-67mh-4wv8-2f99"
+  ],
+  "decisions": "DEPENDENCY_DECISIONS.md"
+}

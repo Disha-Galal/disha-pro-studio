@@ -1,0 +1,24 @@
+{
+  "date": "2026-10-20",
+  "environment": "Linux x64 desktop Chromium; Node 24.19.0; not an Android device",
+  "method": "input event to next requestAnimationFrame; 10 sequential keys per size; p95 of observed samples",
+  "before_full_native_editor_near_2M_ms": 423.3,
+  "after_windowed_editor": [
+    {
+      "length": 10000,
+      "p95": 15,
+      "maxLongTask": 0
+    },
+    {
+      "length": 100000,
+      "p95": 25.199999999953434,
+      "maxLongTask": 0
+    },
+    {
+      "length": 1999900,
+      "p95": 16.0999999998603,
+      "maxLongTask": 0
+    }
+  ],
+  "note": "Above 200k characters, editor displays explicit editable sections. All document operations/export use full source. No claim of hardware keyboard latency or Android performance."
+}

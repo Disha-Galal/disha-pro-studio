@@ -1,31 +1,36 @@
-/** OCR (Tesseract, Arabic + English), with one worker reused across a batch of files/pages. */
-
-export type ProgressFn = (message: string) => void;
-
-type OcrWorker = import('tesseract.js').Worker;
-
-let ocrWorker: OcrWorker | null = null;
-let reportProgress: ProgressFn = () => {};
-
-/** Frees the OCR engine; call once after a batch of files is done. */
-export async function releaseOcr(): Promise<void> {
-  const worker = ocrWorker;
-  ocrWorker = null;
-  reportProgress = () => {};
-  if (worker) await worker.terminate();
+export type ProgressFn=(message:string)=>void;
+type OcrWorker=import('tesseract.js').Worker;
+let ocrWorker:OcrWorker|null=null;
+let generation=0;
+export async function releaseOcr():Promise<void>{
+  generation++;
+  const worker=ocrWorker;ocrWorker=null;
+  if(worker)await worker.terminate();
 }
-
-/** Recognizes text in an image (a File, an ImageBitmap, or a canvas). */
-export async function recognizeText(source: import('tesseract.js').ImageLike, update: ProgressFn): Promise<string> {
-  reportProgress = update;
-  if (!ocrWorker) {
-    update('تحميل نموذج القراءة (أول مرة فقط)…');
-    const { createWorker } = await import('tesseract.js');
-    ocrWorker = await createWorker('ara+eng', 1, {
-      logger: (m: { status: string; progress: number }) => {
-        if (m.status === 'recognizing text') reportProgress(`قراءة الصورة: ${Math.round(m.progress * 100)}٪`);
-      },
-    });
-  }
-  return (await ocrWorker.recognize(source)).data.text;
+export async function recognizeText(source:import('tesseract.js').ImageLike,update:ProgressFn,signal?:AbortSignal):Promise<string>{
+  signal?.throwIfAborted();
+  const ownGeneration=generation;
+  let last=-5,lastTime=0;
+  const abort=()=>{if(ownGeneration===generation)void releaseOcr();};
+  signal?.addEventListener('abort',abort,{once:true});
+  try{
+    if(!ocrWorker){
+      update('ocrLoading');
+      const {createWorker}=await import('tesseract.js');
+      const worker=await createWorker('ara+eng',1,{
+        workerPath:'/ocr/worker.min.js',corePath:'/ocr/core',
+        langPath:'/ocr/lang',
+        logger:(m:{status:string;progress:number})=>{
+          if(ownGeneration!==generation||signal?.aborted)return;
+          const n=Math.round(m.progress*100),now=Date.now();
+          if(m.status==='recognizing text'&&(n===100||n-last>=5||now-lastTime>250)){last=n;lastTime=now;update('ocrReading');}
+        },
+      });
+      if(signal?.aborted||ownGeneration!==generation){await worker.terminate();throw new DOMException('Aborted','AbortError');}
+      ocrWorker=worker;
+    }
+    const worker=ocrWorker;
+    const result=await worker.recognize(source);
+    signal?.throwIfAborted();update('ocrComplete');return result.data.text;
+  }finally{signal?.removeEventListener('abort',abort);}
 }

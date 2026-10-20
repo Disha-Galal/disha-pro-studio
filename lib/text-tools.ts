@@ -89,7 +89,7 @@ function dice(a: Map<string, number>, na: number, b: Map<string, number>, nb: nu
 /** Groups near-duplicate lines (ignores diacritics, case, punctuation). Returns a text report ('' if none). */
 export function groupSimilar(t: string, threshold = 0.75, max = 3000): string {
   const items = t.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
-  if (items.length > max) throw new UserError(`عدد السطور كبير للمقارنة (الحد ${max} سطر).`);
+  if (items.length > max) throw new UserError('similarLimit');
   const groups: { rep: Map<string, number>; n: number; lines: string[] }[] = [];
   for (const line of items) {
     const key = lineKey(line) || line;
@@ -183,17 +183,17 @@ const LETTER_CLASS: Record<string, string> = { ا: ALEF, أ: ALEF, إ: ALEF, آ:
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function buildRegex(q: string, o: FindOpts): RegExp {
-  if (!q) throw new UserError('اكتب نص البحث.');
-  if (q.length > 300) throw new UserError('نص البحث طويل جدًا (الحد 300 حرف).');
+  if (!q) throw new UserError('invalidSearch');
+  if (q.length > 300) throw new UserError('invalidSearch');
   let src: string;
   if (o.regex) src = q;
   else if (o.arabic) src = Array.from(stripMarks(q)).map((c) => LETTER_CLASS[c] || esc(c)).join(MARK_GAP);
   else src = esc(q);
-  if (!src) throw new UserError('اكتب نص البحث.');
+  if (!src) throw new UserError('invalidSearch');
   try {
     return new RegExp(src, 'gu' + (o.caseSensitive ? '' : 'i'));
   } catch {
-    throw new UserError('نمط البحث غير صالح.');
+    throw new UserError('invalidSearch');
   }
 }
 
