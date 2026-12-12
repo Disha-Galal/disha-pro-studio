@@ -8,7 +8,7 @@ const managedLinux = readExecutionProfile() === "managed-linux";
 const cloudflareConfig = {
   name: "disha-pro-studio",
   main: "vinext/server/fetch-handler",
-  compatibility_date: "2026-12-12",
+  compatibility_date: "2026-05-22",
   compatibility_flags: ["nodejs_compat"],
   workers_dev: true,
 };
