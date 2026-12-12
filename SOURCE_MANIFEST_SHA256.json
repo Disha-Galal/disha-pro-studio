@@ -7,8 +7,8 @@
   "note": "Candidate content manifest updated for independent Cloudflare Workers deployment; historical Sites provenance remains in Git history.",
   "files": {
     ".gitattributes": "8dac0b8736a8fac309c64e28132b7a48de539aac2cf71db4549c939df69bc907",
-    ".github/workflows/deploy-cloudflare.yml": "511c6fd1e7d730464cb28b3537411d3120963ccded5ea7b58d0e9aaefe1a5fa4",
-    ".github/workflows/verify.yml": "80276b0359cf00368af01e0df3080f8616c8f4d1024b692a092c33f802b82b84",
+    ".github/workflows/deploy-cloudflare.yml": "8ec4e7524b35c49a03ad46a856475cd1a6031cda12a431dcf0917e1e6d5e8de2",
+    ".github/workflows/verify.yml": "707b8a88cedb51824cedf8a336fd85041b0203199440dd5cda3d8d5eacc9cc5d",
     ".gitignore": "703cd1e5e69d1bf27f330cd0db6083f90bb2864a67239dcf565c7880996d138b",
     ".npmrc": "a3909ac0447c469fda12c57374993be70f47ce73e49fd3124678c7c047f2214d",
     "app/globals.css": "64a40140eb3f6fa3f7c0bbad7f41c92f493e0b352a432f93bcd573f5e9c54a0c",
@@ -344,6 +344,7 @@
     "scripts/run-framework.mjs": "9bf9f41a29314cabe0238b8e9c540ec3f7b5a6adafc7c8fb6c3940722d061dca",
     "scripts/sites-env.mjs": "5de99d6806b01f0ee0b941af3684d75dcf1afbbcff22cb95bfa2e584c5dafa88",
     "scripts/sites-env.sh": "df86ebfc27d2f00860036658e933ac0ddd7b5f6879aa5d51218f0863c7e1fb60",
+    "scripts/smoke-worker.sh": "723caecdead6a8e274989da16a40c7044f25368a4b552637a2c9be8fa28d8181",
     "scripts/verify-source.mjs": "cea800bd78a598185f9e793ad8c179cdf80b9909055c3d998d0682c2308dd71b",
     "START_HERE_AR.md": "f9095b321219d8d77ccdf5011189bd3537e8a22110796fe4829ce30e098f50ff",
     "TEST_RESULTS.md": "830ad5516bdf31618fa2e9d400d24eea7d80c6ed335e31f10f5a5fbd26b44cd7",

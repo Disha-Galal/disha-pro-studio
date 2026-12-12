@@ -20,3 +20,4 @@ jobs:
         env:
           PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: /usr/bin/google-chrome
       - run: pnpm build
+      - run: bash scripts/smoke-worker.sh
