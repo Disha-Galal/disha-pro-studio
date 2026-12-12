@@ -2,7 +2,9 @@
 
 مصدر GitHub: https://github.com/Disha-Galal/disha-pro-studio
 
-مسار الإنتاج: Sites/Vinext Worker من dist/server مع أصول dist/client، ومعرّف الموقع الثابت في .openai/hosting.json. CI verify-only. اختبر pnpm check وpnpm test:browser وpnpm build قبل نشر نسخة جديدة. لا ترفع أسرارًا أو node_modules أو مخازن التشغيل المحلية.
+مسار الإنتاج: Cloudflare Worker مستقل مبني بـVinext/Vite و`@cloudflare/vite-plugin`، من dist/server مع أصول dist/client. لا يعتمد النشر على ChatGPT Sites أو معرّف المشروع القديم؛ يظل التاريخ محفوظًا في Git. تحقق CI من التغييرات، والنشر يتم يدويًا من `main` عبر Workflow محمي ببيئة `cloudflare-production`. يلزم من المالك إنشاء Cloudflare API Token محدود الصلاحيات وتخزينه كـGitHub Environment Secret، مع إضافة `CLOUDFLARE_ACCOUNT_ID` إلى البيئة. لا ترفع أسرارًا أو node_modules أو مخازن التشغيل المحلية.
+
+لا تضف رابط الإنتاج إلى Homepage أو Disha Labs قبل نجاح النشر واختبار الرابط العام دون تسجيل دخول. رابط الإنتاج الحالي: بانتظار تفويض حساب Cloudflare والنشر الأول.
 
 حدّث أصول PDF عند تحديث pdfjs-dist من الإصدار نفسه مع تراخيصها. أصول OCR موثقة بـpublic/ocr/PROVENANCE.json. حافظ على توافق DPRO1/TPPF1 وschema1 للجلسات. راجع قرارات التبعيات والتنبيهات المتبقية عند كل ترقية.
 
