@@ -2,7 +2,11 @@
 
 **Browser-based document processing studio · Extract · Edit · Convert · Analyze · Create**
 
-Disha Pro Studio is a bilingual Arabic/English browser application for local document workflows. It is being prepared for independent deployment to Cloudflare Workers. The verified public production URL is **pending Cloudflare account authorization and first deployment**. Follow [DISHA LABS](https://disha-galal.github.io/disha-labs/) for the product launch.
+Disha Pro Studio is a bilingual Arabic/English browser application for local document workflows, deployed independently on Cloudflare Workers.
+
+**Open the public app:** https://disha-pro-studio.disha-labs.workers.dev
+
+**DISHA LABS:** https://disha-galal.github.io/disha-labs/
 
 المعالجة المحلية لا تتطلب حساب ChatGPT أو مفتاح API. ملفاتك لا تُرفع إلى خدمة AI؛ لا يوجد تكامل API أو خادم AI مفعّل. أسماء تسجيل الدخول القديمة، إن وُجدت في ملفات التوافق التاريخية، ليست مطلوبة للتشغيل.
 
@@ -37,14 +41,9 @@ pnpm start
 
 The project builds with **Vinext + Vite + `@cloudflare/vite-plugin`** into `dist/client` and `dist/server`; do not use `next build` or deploy an `out/` directory. GitHub Actions validates pull requests. A separate manual workflow builds, tests, and deploys the `disha-pro-studio` Worker from `main`.
 
-Before deploying, the repository owner must:
+Production deployment is configured and was verified on 2026-12-12. The manual **Deploy to Cloudflare Workers** workflow runs tests, builds the Worker, smoke-tests it locally, deploys to Cloudflare, then checks the public URL for HTTP 200 and Arabic/RTL markup without authentication.
 
-1. Enable the account's `workers.dev` subdomain in Cloudflare.
-2. Create a Cloudflare API token scoped to the target account with Workers Scripts edit and Account read permissions.
-3. In the GitHub repository, create the `cloudflare-production` Actions environment and add `CLOUDFLARE_API_TOKEN` as an environment secret and `CLOUDFLARE_ACCOUNT_ID` as an environment variable.
-4. Run **Deploy to Cloudflare Workers** manually from `main`; confirm the published URL and test the public app before adding it to the repository Homepage and the DISHA LABS product catalog.
-
-Never commit or expose the Cloudflare token. Deployment and the public URL are not claimed until that workflow succeeds and a public smoke test passes. The Cloudflare free plan is sufficient for the Worker; no paid services or API backends are configured.
+The deployment uses the Cloudflare Workers free plan; no paid services or API backends are configured. Never commit or expose the Cloudflare token. Update the repository's GitHub **Homepage** metadata separately to the public URL; the current automation identity cannot edit repository settings.
 
 ## Limits and project notes
 
